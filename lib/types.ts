@@ -13,7 +13,7 @@ export type Team = {
 };
 export type Member = {
   id: string; name: string; roleId: string; title: string; passHash: string; token: string;
-  createdAt: number; active: boolean; note: string;
+  createdAt: number; active: boolean; note: string; seenUpdate?: number;
 };
 export type AttType = 'start' | 'breakStart' | 'breakEnd' | 'end';
 export type AttEvent = { t: AttType; at: number };

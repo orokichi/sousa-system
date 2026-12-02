@@ -8,6 +8,7 @@ import { COOKIE, canSee, getTeam, log, publicMember, who, type Who } from '@/lib
 import { ALLOWED, ATT_LABEL, statusOf } from '@/lib/att';
 import type { AttEvent, AttType, ChatMsg, HQ, HQLog, Leave, Material, Member, Role, Rule, Stroke, Team, Vis } from '@/lib/types';
 import { GUIDE_MD } from '@/lib/guide';
+import { LATEST_UPDATE, UPDATES } from '@/lib/updates';
 import { DEFAULT_PERMS } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -112,6 +113,7 @@ async function handle(req: Request, path: string[]) {
       kind: w.kind, id: w.id, name: w.name, team: { name: team.name, rules: team.rules },
       role: w.kind === 'member' ? w.role : null, title: w.kind === 'member' ? w.member.title : 'オーナー',
       perms: w.kind === 'member' ? w.perms : { ...DEFAULT_PERMS }, status: statusOf(ev), events: ev.slice(-400), leaves, blob: hasBlob(),
+      seenUpdate: w.kind === 'member' ? w.member.seenUpdate || 0 : LATEST_UPDATE, latestUpdate: LATEST_UPDATE,
     });
   }
 
@@ -249,6 +251,17 @@ async function handle(req: Request, path: string[]) {
     return ok({ roster: ms.map((m) => ({ id: m.id, name: m.name, role: roles[m.roleId] || '', title: m.title })) });
   }
 
+
+  // ---------- updates ----------
+  if (a === 'updates') {
+    if (M === 'GET') return ok({ updates: UPDATES, latest: LATEST_UPDATE, seen: w.kind === 'member' ? w.member.seenUpdate || 0 : LATEST_UPDATE });
+    if (b === 'seen' && M === 'POST' && w.kind === 'member') {
+      const m = await db.hget<Member>('members', w.id);
+      if (m) { m.seenUpdate = LATEST_UPDATE; await db.hset('members', m.id, m); await log(w, '更新情報を確認', `#${LATEST_UPDATE}`); }
+      return ok();
+    }
+    return ok();
+  }
 
   // ---------- chat ----------
   if (a === 'chat') {

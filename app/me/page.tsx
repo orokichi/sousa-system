@@ -6,10 +6,12 @@ import dynamic from 'next/dynamic';
 const Space = dynamic(() => import('@/components/Space'));
 const Chat = dynamic(() => import('@/components/Chat'));
 const Guide = dynamic(() => import('@/components/Guide'));
+const Updates = dynamic(() => import('@/components/Updates'));
+const UpdatesDialog = dynamic(() => import('@/components/Updates').then((m) => m.UpdatesDialog));
 import { ALLOWED, ATT_LABEL, fmtDur, jstDate, jstDT, jstTime, shifts, STATUS_LABEL, summarize, type Status } from '@/lib/att';
 import type { AttEvent, AttType, Leave, Perms, Role, Rule } from '@/lib/types';
 
-type Me = { kind: 'member'; id: string; name: string; title: string; team: { name: string; rules: Rule[] }; role: Role; perms: Perms; status: Status; events: AttEvent[]; leaves: Leave[]; blob: boolean };
+type Me = { kind: 'member'; id: string; name: string; title: string; team: { name: string; rules: Rule[] }; role: Role; perms: Perms; status: Status; events: AttEvent[]; leaves: Leave[]; blob: boolean; seenUpdate: number; latestUpdate: number };
 const BTN: { t: AttType; i: string }[] = [{ t: 'start', i: 'play_arrow' }, { t: 'breakStart', i: 'coffee' }, { t: 'breakEnd', i: 'replay' }, { t: 'end', i: 'stop' }];
 
 export default function MePage() {
@@ -20,13 +22,15 @@ export default function MePage() {
   useEffect(() => { load(); }, [load]);
   if (!me) return null;
   const nav = [{ key: 'att', label: '勤怠', icon: 'schedule' }, { key: 'chat', label: 'チャット', icon: 'forum' }, { key: 'space', label: 'スペース', icon: 'folder_shared' }, { key: 'hq', label: '本部', icon: 'emergency_home' }, { key: 'leave', label: '休暇', icon: 'beach_access' },
-    { key: 'rules', label: '規則', icon: 'gavel' }, ...(me.perms.roster ? [{ key: 'team', label: 'チーム', icon: 'groups' }] : []), { key: 'guide', label: 'ガイド', icon: 'menu_book' }];
+    { key: 'rules', label: '規則', icon: 'gavel' }, ...(me.perms.roster ? [{ key: 'team', label: 'チーム', icon: 'groups' }] : []), { key: 'news', label: '更新情報', icon: 'campaign' }, { key: 'guide', label: 'ガイド', icon: 'menu_book' }];
   return (
     <Shell nav={nav} cur={cur} setCur={(k) => (k === 'hq' ? r.push('/hq') : setCur(k))} onLogout={() => api('logout', { body: {} }).then(() => r.replace('/login'))}>
       {cur === 'att' && <Att me={me} reload={load} />}
       {cur === 'chat' && <Chat me={{ kind: 'member', id: me.id, perms: me.perms, blob: me.blob }} />}
       {cur === 'space' && <Space me={{ kind: 'member', id: me.id, perms: me.perms, blob: me.blob }} />}
       {cur === 'guide' && <Guide />}
+      {cur === 'news' && <Updates />}
+      {me.seenUpdate < me.latestUpdate && <UpdatesDialog seen={me.seenUpdate} onClose={() => api('updates/seen', { body: {} }).finally(load)} />}
       {cur === 'leave' && <Leaves me={me} reload={load} />}
       {cur === 'rules' && <Rules rules={me.team.rules} team={me.team.name} />}
       {cur === 'team' && <Roster />}
