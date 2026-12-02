@@ -27,7 +27,7 @@ function defaultRoles(): Role[] {
   return [
     { id: 'lead', name: '主任捜査官', desc: '捜査の指揮と資料の取りまとめ', perms: { ...DEFAULT_PERMS } },
     { id: 'agent', name: '捜査員', desc: '考察・資料収集を担当', perms: { ...DEFAULT_PERMS } },
-    { id: 'trainee', name: '見習い捜査員', desc: '提出のみ可能', perms: { submit: true, share: false, viewTeam: true, roster: false, leave: true } },
+    { id: 'trainee', name: '見習い捜査員', desc: '資料収集の補助', perms: { submit: true, share: false, viewTeam: true, roster: false, leave: true } },
   ];
 }
 async function makeMember(name: string, roleId: string, title = '') {
@@ -164,7 +164,6 @@ async function handle(req: Request, path: string[]) {
 
   // ---------- blob client upload ----------
   if (a === 'blob' && M === 'POST') {
-    if (w.kind === 'member' && !w.perms.submit) return bad('提出権限がありません', 403);
     const d = (await req.json()) as HandleUploadBody;
     const r = await handleUpload({
       body: d, request: req,
@@ -191,11 +190,9 @@ async function handle(req: Request, path: string[]) {
       return ok({ material: { ...rest, file: file ? { name: file.name, mime: file.mime, size: file.size } : undefined } });
     }
     if (M === 'POST') {
-      if (w.kind === 'member' && !w.perms.submit) return bad('提出権限がありません', 403);
       const d = await body<{ kind: Material['kind']; title: string; comment: string; url?: string; vis?: Vis; sharedWith?: string[];
         file?: { name: string; mime: string; size: number; blobUrl?: string; dataUrl?: string } }>(req);
-      let vis: Vis = d.vis || 'owner';
-      if (w.kind === 'member' && !w.perms.share) vis = 'owner';
+      const vis: Vis = d.vis || 'owner';
       if (d.kind === 'link' && !/^https?:\/\//.test(d.url || '')) return bad('リンクは http(s):// で始まるURLにしてください');
       if (d.kind !== 'link' && !d.file) return bad('ファイルを添付してください');
       if (d.file?.dataUrl && d.file.dataUrl.length > 900_000) return bad('ストレージ未接続のため 600KB を超えるファイルは保存できません');
@@ -212,7 +209,6 @@ async function handle(req: Request, path: string[]) {
     if (M === 'PATCH' && b) {
       const m = await db.hget<Material>('materials', b);
       if (!m || (w.kind !== 'owner' && m.by !== w.id)) return bad('編集権限がありません', 403);
-      if (w.kind === 'member' && !w.perms.share) return bad('共有権限がありません', 403);
       const d = await body<{ vis?: Vis; sharedWith?: string[]; comment?: string; title?: string }>(req);
       if (d.vis) m.vis = d.vis;
       if (d.sharedWith) m.sharedWith = d.sharedWith.map((s) => s.trim().toUpperCase()).filter(Boolean).slice(0, 100);

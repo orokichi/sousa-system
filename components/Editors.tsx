@@ -2,8 +2,8 @@
 import { I } from './ui';
 import type { Perms, Role, Rule } from '@/lib/types';
 import { DEFAULT_PERMS } from '@/lib/types';
-export const PERM_LABEL: Record<keyof Perms, string> = {
-  submit: '資料の提出・アップロード', share: '他の捜査員との資料共有', viewTeam: 'チーム公開資料の閲覧', roster: '捜査員名簿の閲覧', leave: '一時休暇の登録',
+export const PERM_LABEL: Partial<Record<keyof Perms, string>> = {
+  viewTeam: 'チーム公開資料の閲覧', roster: '捜査員名簿の閲覧', leave: '一時休暇の登録',
 };
 const rid = () => Math.random().toString(36).slice(2, 10);
 export function RolesEditor({ roles, onChange }: { roles: Role[]; onChange: (r: Role[]) => void }) {
@@ -46,5 +46,5 @@ export function RulesEditor({ rules, onChange }: { rules: Rule[]; onChange: (r: 
 export const DEFAULT_ROLES: Role[] = [
   { id: 'lead', name: '主任捜査官', desc: '捜査の指揮と資料の取りまとめ', perms: { ...DEFAULT_PERMS } },
   { id: 'agent', name: '捜査員', desc: '考察・資料収集を担当', perms: { ...DEFAULT_PERMS } },
-  { id: 'trainee', name: '見習い捜査員', desc: 'オーナーへの提出のみ', perms: { submit: true, share: false, viewTeam: true, roster: false, leave: true } },
+  { id: 'trainee', name: '見習い捜査員', desc: '資料収集の補助', perms: { submit: true, share: false, viewTeam: true, roster: false, leave: true } },
 ];

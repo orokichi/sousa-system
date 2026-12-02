@@ -4,6 +4,8 @@ import { upload } from '@vercel/blob/client';
 import { api, copy, Dialog, fmtSize, I, toast } from './ui';
 import { jstDT } from '@/lib/att';
 import type { Material, Perms, Vis } from '@/lib/types';
+import { marked } from 'marked';
+import DOMPurify from 'dompurify';
 
 type Me = { kind: 'owner' | 'member'; id: string; perms: Perms; blob: boolean };
 type MatLite = Omit<Material, 'file'> & { file?: { name: string; mime: string; size: number } };
@@ -36,7 +38,7 @@ export default function Space({ me }: { me: Me }) {
     try { const d = await api('materials/' + encodeURIComponent(byId.trim())); setOpen(d.material); setById(''); }
     catch (e) { toast((e as Error).message); }
   };
-  const canAdd = me.kind === 'owner' || me.perms.submit;
+  const canAdd = true;
 
   return (
     <div className="col" style={{ gap: 20 }}>
@@ -128,7 +130,7 @@ function AddDialog({ open, me, onClose, onDone }: { open: boolean; me: Me; onClo
         <label className="field"><span>タイトル（任意）</span><input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
         <label className="field"><span>コメント（二文程度・{comment.length}/240）{sentences > 2 && ' ・ 少し長めです'}</span>
           <textarea maxLength={240} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="何の資料か、どこが重要かを二文程度で。" /></label>
-        {(me.kind === 'owner' || me.perms.share) ? (<>
+        {true ? (<>
           <label className="field"><span>公開範囲</span>
             <select value={vis} onChange={(e) => setVis(e.target.value as Vis)}>
               <option value="owner">オーナーに提出（オーナーと自分のみ）</option>
@@ -149,20 +151,34 @@ function Viewer({ m, me, onClose, onChanged }: { m: MatLite; me: Me; onClose: ()
   const src = `/api/file/${m.id}`;
   const mime = m.file?.mime || '';
   const [text, setText] = useState<string | null>(null);
+  const [show, setShow] = useState(false);
+  const [mdView, setMdView] = useState<'doc' | 'code'>('doc');
   const [vis, setVis] = useState<Vis>(m.vis); const [ids, setIds] = useState(m.sharedWith.join(', '));
-  const canEdit = me.kind === 'owner' || (m.by === me.id && me.perms.share);
+  const canEdit = me.kind === 'owner' || m.by === me.id;
   const canDel = me.kind === 'owner' || m.by === me.id;
+  const fname = (m.file?.name || '').toLowerCase();
+  const isMd = /\.(md|markdown|mdx)$/.test(fname) || mime === 'text/markdown';
+  const isText = isMd || mime.startsWith('text/') || /json|xml|csv|javascript|yaml/.test(mime) || /\.(txt|csv|json|log|ya?ml|xml|js|ts|py|html?)$/.test(fname);
+  useEffect(() => { api('materials/' + m.id).catch(() => {}); }, [m.id]); // 閲覧ログ
   useEffect(() => {
-    api('materials/' + m.id).catch(() => {}); // 閲覧ログ
-    if (m.kind !== 'link' && (mime.startsWith('text/') || /json|xml|csv|markdown/.test(mime))) fetch(src).then((r) => r.text()).then((t) => setText(t.slice(0, 200000)));
-  }, [m.id]); // eslint-disable-line
+    if (show && text == null && m.kind !== 'link' && isText) fetch(src).then((r) => r.text()).then((t) => setText(t.slice(0, 300000))).catch(() => setText(''));
+  }, [show]); // eslint-disable-line
+  const mdHtml = isMd && text != null ? DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true, breaks: true }) as string) : '';
   const yt = m.url?.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/shorts\/)([\w-]{11})/)?.[1];
   const save = async () => { try { await api('materials/' + m.id, { method: 'PATCH', body: { vis, sharedWith: ids.split(/[\s,、]+/) } }); toast('共有設定を更新しました'); onChanged(); } catch (e) { toast((e as Error).message); } };
   const remove = async () => { if (!confirm('この資料を削除しますか？')) return; try { await api('materials/' + m.id, { method: 'DELETE' }); toast('削除しました'); onChanged(); } catch (e) { toast((e as Error).message); } };
   return (
     <Dialog open onClose={onClose} title={m.title}>
       <div className="col" style={{ gap: 16 }}>
-        <div className="preview">
+        <div className="row">
+          {m.kind !== 'link' || yt ? <button className={`btn ${show ? 'tonal' : ''}`} onClick={() => setShow(!show)}><I n={show ? 'visibility_off' : 'visibility'} />{show ? 'プレビューを閉じる' : 'プレビュー'}</button> : null}
+          {m.file && <a className="btn tonal" href={src + '?download=1'} download={m.file.name}><I n="download" />ダウンロード</a>}
+          {m.kind === 'link' && <a className="btn tonal" href={m.url} target="_blank" rel="noreferrer"><I n="open_in_new" />リンクを開く</a>}
+          {show && isMd && <div className="seg"><button className={mdView === 'doc' ? 'on' : ''} onClick={() => setMdView('doc')}><I n="article" size={18} /> ドキュメント</button>
+            <button className={mdView === 'code' ? 'on' : ''} onClick={() => setMdView('code')}><I n="code" size={18} /> コード</button></div>}
+        </div>
+        {m.kind === 'link' && !yt && <div className="card mono small" style={{ wordBreak: 'break-all' }}>{m.url}</div>}
+        {show && <div className="preview">
           {m.kind === 'link' ? (yt ? <iframe src={`https://www.youtube.com/embed/${yt}`} allowFullScreen /> :
             <div className="col" style={{ alignItems: 'center', padding: 32, textAlign: 'center' }}><I n="link" size={48} />
               <div className="mono small" style={{ wordBreak: 'break-all' }}>{m.url}</div>
@@ -171,9 +187,10 @@ function Viewer({ m, me, onClose, onChanged }: { m: MatLite; me: Me; onClose: ()
             : mime === 'application/pdf' ? <iframe src={src} title={m.title} />
             : mime.startsWith('video/') ? <video src={src} controls style={{ width: '100%', maxHeight: '70vh' }} />
             : mime.startsWith('audio/') ? <audio src={src} controls style={{ width: '90%', margin: 32 }} />
-            : text != null ? <pre className="mono">{text}</pre>
+            : isMd ? (text == null ? <div className="empty">読み込み中…</div> : mdView === 'doc' ? <div className="mddoc" dangerouslySetInnerHTML={{ __html: mdHtml }} /> : <pre className="mono">{text}</pre>)
+            : isText ? (text == null ? <div className="empty">読み込み中…</div> : <pre className="mono">{text}</pre>)
             : <div className="empty"><I n="draft" size={48} /><div>このファイル形式はプレビューできません。ダウンロードして確認してください。</div></div>}
-        </div>
+        </div>}
         {m.comment && <div className="card" style={{ lineHeight: 1.7 }}>{m.comment}</div>}
         <div className="row small mute">
           <button className="chip mono" onClick={() => copy(m.id)}><I n="content_copy" size={16} />{m.id}</button>
@@ -182,8 +199,6 @@ function Viewer({ m, me, onClose, onChanged }: { m: MatLite; me: Me; onClose: ()
         </div>
         {m.vis === 'shared' && <div className="small mute">共有先: <span className="mono">{m.sharedWith.join(', ') || 'なし'}</span></div>}
         <div className="row">
-          {m.file && <a className="btn" href={src + '?download=1'}><I n="download" />ローカルに保存</a>}
-          {m.kind === 'link' && <a className="btn tonal" href={m.url} target="_blank" rel="noreferrer"><I n="open_in_new" />開く</a>}
           <div className="grow" />
           {canDel && <button className="btn outline" onClick={remove}><I n="delete" />削除</button>}
         </div>
