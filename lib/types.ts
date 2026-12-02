@@ -23,7 +23,12 @@ export type Material = {
   id: string; by: string; byName: string; kind: 'file' | 'link' | 'shot';
   title: string; comment: string; url?: string;
   file?: { name: string; mime: string; size: number; blobUrl?: string; dataUrl?: string };
-  vis: Vis; sharedWith: string[]; createdAt: number;
+  vis: Vis; sharedWith: string[]; createdAt: number; chat?: boolean;
 };
 export type Activity = { at: number; who: string; name: string; act: string; detail: string };
 export const DEFAULT_PERMS: Perms = { submit: true, share: true, viewTeam: true, roster: true, leave: true };
+export type ChatMsg = { id: string; at: number; by: string; byName: string; text: string; mat?: { id: string; title: string; kind: string; by: string; byName: string };
+  ask?: string; replyTo?: string; sys?: boolean };
+export type HQ = { active: boolean; title: string; desc: string; level: 1 | 2 | 3; startedAt: number; endedAt?: number; by: string; main?: string; wbDraw: 'owner' | 'all' };
+export type HQLog = { at: number; by: string; byName: string; text: string; kind: 'info' | 'fact' | 'task' | 'alert' };
+export type Stroke = { c: 'k' | 'w'; w: number; p: number[]; by: string; u?: boolean };

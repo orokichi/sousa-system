@@ -6,7 +6,8 @@ import * as db from '@/lib/store';
 import { checkPw, hashPw, newId, rand, sign } from '@/lib/auth';
 import { COOKIE, canSee, getTeam, log, publicMember, who, type Who } from '@/lib/server';
 import { ALLOWED, ATT_LABEL, statusOf } from '@/lib/att';
-import type { AttEvent, AttType, Leave, Material, Member, Role, Rule, Team, Vis } from '@/lib/types';
+import type { AttEvent, AttType, ChatMsg, HQ, HQLog, Leave, Material, Member, Role, Rule, Stroke, Team, Vis } from '@/lib/types';
+import { GUIDE_MD } from '@/lib/guide';
 import { DEFAULT_PERMS } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -53,6 +54,7 @@ async function handle(req: Request, path: string[]) {
     return ok({ setup: !!team, team: team ? { name: team.name } : null, blob: hasBlob(), redis: db.hasRedis,
       me: w ? { kind: w.kind, id: w.id, name: w.name } : null });
   }
+  if (a === 'guide') return new NextResponse(GUIDE_MD, { headers: { 'content-type': 'text/markdown; charset=utf-8' } });
   if (a === 'setup' && M === 'POST') {
     if (await getTeam()) return bad('既に初期設定済みです', 409);
     const d = await body<{ teamName: string; ownerName: string; ownerPassword: string; members: { name: string; roleId: string }[]; roles?: Role[]; rules?: string[] }>(req);
@@ -245,6 +247,130 @@ async function handle(req: Request, path: string[]) {
     const ms = (await db.hall<Member>('members')).filter((m) => m.active);
     const roles = Object.fromEntries(team.roles.map((r) => [r.id, r.name]));
     return ok({ roster: ms.map((m) => ({ id: m.id, name: m.name, role: roles[m.roleId] || '', title: m.title })) });
+  }
+
+
+  // ---------- chat ----------
+  if (a === 'chat') {
+    if (M === 'GET') {
+      const after = Number(new URL(req.url).searchParams.get('after') ?? -1);
+      const msgs = await db.lsince<ChatMsg>('chat', after, after < 0 ? 150 : 200);
+      const ans = await db.hall<{ q: string; at: number }>('chatans');
+      const hq = await db.get<HQ>('hq');
+      return ok({ msgs: msgs.map((x) => ({ ...x.v, i: x.i })), answered: ans.map((x) => x.q),
+        hq: hq?.active ? { title: hq.title, level: hq.level, startedAt: hq.startedAt } : null });
+    }
+    if (M === 'POST') {
+      const d = await body<{ text?: string; matId?: string; ask?: boolean; askTo?: string; replyTo?: string }>(req);
+      const text = (d.text || '').trim().slice(0, 2000);
+      let mat: ChatMsg['mat'];
+      let ask = d.askTo ? d.askTo.trim().toUpperCase() : undefined;
+      if (d.matId) {
+        const m = await db.hget<Material>('materials', d.matId.trim().toUpperCase());
+        if (!m || !canSee(w, m, true)) return bad('資料が見つからないか、閲覧権限がありません', 404);
+        if (!m.chat) { m.chat = true; await db.hset('materials', m.id, m); }
+        mat = { id: m.id, title: m.title, kind: m.kind, by: m.by, byName: m.byName };
+        if (d.ask && !ask) ask = m.by;
+      }
+      if (!text && !mat) return bad('メッセージを入力してください');
+      if (ask === w.id) ask = undefined;
+      const msg: ChatMsg = { id: newId('C'), at: Date.now(), by: w.id, byName: w.name, text, mat, ask, replyTo: d.replyTo };
+      await db.rpush('chat', msg, 5000);
+      if (d.replyTo) {
+        const q = (await db.lsince<ChatMsg>('chat', -1, 400)).find((x) => x.v.id === d.replyTo)?.v;
+        if (q?.ask === w.id) await db.hset('chatans', q.id, { q: q.id, at: msg.at, by: w.id });
+      }
+      await log(w, ask ? 'チャット質問' : 'チャット投稿', `${ask ? '→' + ask + ' ' : ''}${mat ? '[' + mat.id + '] ' : ''}${text.slice(0, 80)}`);
+      return ok({ id: msg.id, at: msg.at });
+    }
+  }
+
+  // ---------- 緊急捜査本部 ----------
+  if (a === 'hq') {
+    const hq = await db.get<HQ>('hq');
+    const sid = hq ? String(hq.startedAt) : '0';
+    const isO = w.kind === 'owner';
+    if (b === 'lite') return ok({ hq: hq?.active ? { title: hq.title, level: hq.level, startedAt: hq.startedAt } : null });
+    if (!b && M === 'GET') {
+      const after = Number(new URL(req.url).searchParams.get('after') ?? -1);
+      const now = Date.now();
+      if (hq?.active) await db.hset('hq:here', w.id, { id: w.id, name: w.name, at: now, owner: isO });
+      const here = (await db.hall<{ id: string; name: string; at: number; owner: boolean }>('hq:here')).filter((x) => now - x.at < 25000);
+      const screens = (await db.hall<{ id: string; name: string; at: number }>('hq:scrm')).filter((x) => now - x.at < 30000);
+      const logs = hq ? await db.lsince<HQLog>('hq:log:' + sid, after, 300) : [];
+      const clr = (await db.get<number>('hq:wbclr:' + sid)) || 0;
+      return ok({ hq, here, screens, logs: logs.map((x) => ({ ...x.v, i: x.i })), wbClr: clr, me: { id: w.id, name: w.name, kind: w.kind } });
+    }
+    if (b === 'open' && M === 'POST') {
+      if (!isO) return bad('発令はオーナーのみです', 403);
+      const d = await body<{ title: string; desc?: string; level?: 1 | 2 | 3 }>(req);
+      if (!d.title?.trim()) return bad('事案名を入力してください');
+      const h: HQ = { active: true, title: d.title.trim().slice(0, 80), desc: (d.desc || '').slice(0, 600), level: d.level || 2, startedAt: Date.now(), by: w.id, wbDraw: 'owner' };
+      await db.set('hq', h);
+      await db.rpush('chat', { id: newId('C'), at: h.startedAt, by: w.id, byName: w.name, text: `【緊急捜査本部 発令】${h.title}（レベル${h.level}）\n${h.desc}`, sys: true } as ChatMsg, 5000);
+      await db.rpush('hq:log:' + h.startedAt, { at: h.startedAt, by: w.id, byName: w.name, text: `本部設置: ${h.title}${h.desc ? ' — ' + h.desc : ''}`, kind: 'alert' } as HQLog, 3000);
+      await log(w, '緊急捜査本部 発令', `${h.title} Lv${h.level}`);
+      return ok({ hq: h });
+    }
+    if (!hq?.active && b !== 'screen') return bad('緊急捜査本部は設置されていません', 409);
+    if (b === 'close' && M === 'POST') {
+      if (!isO) return bad('解除はオーナーのみです', 403);
+      hq!.active = false; hq!.endedAt = Date.now(); await db.set('hq', hq);
+      await db.rpush('chat', { id: newId('C'), at: Date.now(), by: w.id, byName: w.name, text: `【緊急捜査本部 解除】${hq!.title}`, sys: true } as ChatMsg, 5000);
+      await log(w, '緊急捜査本部 解除', hq!.title);
+      return ok();
+    }
+    if (b === 'set' && M === 'POST') {
+      if (!isO) return bad('オーナーのみです', 403);
+      const d = await body<{ main?: string | null; wbDraw?: 'owner' | 'all'; level?: 1 | 2 | 3; desc?: string }>(req);
+      if (d.main !== undefined) hq!.main = d.main || undefined;
+      if (d.wbDraw) hq!.wbDraw = d.wbDraw;
+      if (d.level) hq!.level = d.level;
+      if (d.desc != null) hq!.desc = d.desc.slice(0, 600);
+      await db.set('hq', hq); return ok();
+    }
+    if (b === 'log' && M === 'POST') {
+      const d = await body<{ text: string; kind?: HQLog['kind'] }>(req);
+      if (!d.text?.trim()) return bad('内容を入力してください');
+      await db.rpush('hq:log:' + sid, { at: Date.now(), by: w.id, byName: w.name, text: d.text.trim().slice(0, 500), kind: d.kind || 'info' } as HQLog, 3000);
+      await log(w, '本部ボード投稿', d.text.slice(0, 80));
+      return ok();
+    }
+    if (b === 'screen') {
+      if (M === 'POST') {
+        if (!hq?.active) return bad('緊急捜査本部は設置されていません', 409);
+        const d = await body<{ img: string }>(req);
+        if (!/^data:image\/(jpeg|png|webp);base64,/.test(d.img || '') || d.img.length > 700_000) return bad('画像は data:image/jpeg;base64 で約500KBまで');
+        await db.hset('hq:scr', w.id, d.img);
+        await db.hset('hq:scrm', w.id, { id: w.id, name: w.name, at: Date.now() });
+        return ok();
+      }
+      if (M === 'DELETE') { await db.hdel('hq:scrm', w.id); await db.hdel('hq:scr', w.id); return ok(); }
+      if (M === 'GET' && c) {
+        const img = await db.hget<string>('hq:scr', c.toUpperCase());
+        if (!img) return bad('画面共有なし', 404);
+        const [meta, b64] = img.split(',');
+        return new NextResponse(Buffer.from(b64, 'base64'), { headers: { 'content-type': meta.slice(5).split(';')[0], 'cache-control': 'private, max-age=60' } });
+      }
+    }
+    if (b === 'wb') {
+      const key = 'hq:wb:' + sid;
+      if (M === 'GET') {
+        const after = Number(new URL(req.url).searchParams.get('after') ?? -1);
+        const st = await db.lsince<Stroke>(key, after < 0 ? 0 : after, 2000);
+        return ok({ strokes: st.map((x) => ({ ...x.v, i: x.i })), clr: (await db.get<number>('hq:wbclr:' + sid)) || 0 });
+      }
+      if (M === 'POST') {
+        if (!isO && hq!.wbDraw !== 'all') return bad('ホワイトボードの描画はオーナーのみです', 403);
+        if (c === 'clear') { if (!isO) return bad('消去はオーナーのみです', 403); await db.del(key); await db.set('hq:wbclr:' + sid, Date.now()); await log(w, 'ホワイトボード消去'); return ok(); }
+        const d = await body<Stroke>(req);
+        if (c === 'undo') { await db.rpush(key, { c: 'k', w: 0, p: [], by: w.id, u: true } as Stroke); return ok(); }
+        const pts = (d.p || []).slice(0, 4000).map((n) => Math.max(0, Math.min(1600, Math.round(n))));
+        if (pts.length < 2) return bad('点が足りません');
+        await db.rpush(key, { c: d.c === 'w' ? 'w' : 'k', w: Math.max(1, Math.min(60, d.w || 4)), p: pts, by: w.id } as Stroke);
+        return ok();
+      }
+    }
   }
 
   // ---------- owner only below ----------

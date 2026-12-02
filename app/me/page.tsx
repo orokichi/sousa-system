@@ -2,7 +2,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, copy, I, Shell, toast, useNow } from '@/components/ui';
-import Space from '@/components/Space';
+import dynamic from 'next/dynamic';
+const Space = dynamic(() => import('@/components/Space'));
+const Chat = dynamic(() => import('@/components/Chat'));
+const Guide = dynamic(() => import('@/components/Guide'));
 import { ALLOWED, ATT_LABEL, fmtDur, jstDate, jstDT, jstTime, shifts, STATUS_LABEL, summarize, type Status } from '@/lib/att';
 import type { AttEvent, AttType, Leave, Perms, Role, Rule } from '@/lib/types';
 
@@ -16,12 +19,14 @@ export default function MePage() {
   const load = useCallback(() => api('me').then((d) => { if (d.kind === 'owner') r.replace('/owner'); else setMe(d); }).catch(() => r.replace('/login')), [r]);
   useEffect(() => { load(); }, [load]);
   if (!me) return null;
-  const nav = [{ key: 'att', label: '勤怠', icon: 'schedule' }, { key: 'space', label: 'スペース', icon: 'folder_shared' }, { key: 'leave', label: '休暇', icon: 'beach_access' },
-    { key: 'rules', label: '規則', icon: 'gavel' }, ...(me.perms.roster ? [{ key: 'team', label: 'チーム', icon: 'groups' }] : [])];
+  const nav = [{ key: 'att', label: '勤怠', icon: 'schedule' }, { key: 'chat', label: 'チャット', icon: 'forum' }, { key: 'space', label: 'スペース', icon: 'folder_shared' }, { key: 'hq', label: '本部', icon: 'emergency_home' }, { key: 'leave', label: '休暇', icon: 'beach_access' },
+    { key: 'rules', label: '規則', icon: 'gavel' }, ...(me.perms.roster ? [{ key: 'team', label: 'チーム', icon: 'groups' }] : []), { key: 'guide', label: 'ガイド', icon: 'menu_book' }];
   return (
-    <Shell nav={nav} cur={cur} setCur={setCur} onLogout={() => api('logout', { body: {} }).then(() => r.replace('/login'))}>
+    <Shell nav={nav} cur={cur} setCur={(k) => (k === 'hq' ? r.push('/hq') : setCur(k))} onLogout={() => api('logout', { body: {} }).then(() => r.replace('/login'))}>
       {cur === 'att' && <Att me={me} reload={load} />}
+      {cur === 'chat' && <Chat me={{ kind: 'member', id: me.id, perms: me.perms, blob: me.blob }} />}
       {cur === 'space' && <Space me={{ kind: 'member', id: me.id, perms: me.perms, blob: me.blob }} />}
+      {cur === 'guide' && <Guide />}
       {cur === 'leave' && <Leaves me={me} reload={load} />}
       {cur === 'rules' && <Rules rules={me.team.rules} team={me.team.name} />}
       {cur === 'team' && <Roster />}

@@ -38,6 +38,7 @@ export async function log(w: { id: string; name: string }, act: string, detail =
 export function canSee(w: Who, m: Material, byId = false) {
   if (w.kind === 'owner') return true;
   if (m.by === w.id) return true;
+  if (m.chat) return true; // チャットに添付された資料は全員閲覧可
   if (m.vis === 'team') return w.perms.viewTeam;
   if (m.vis === 'shared') return m.sharedWith.includes(w.id);
   if (m.vis === 'link') return byId;

@@ -2,7 +2,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, copy, Dialog, downloadText, I, Shell, toast, useNow } from '@/components/ui';
-import Space from '@/components/Space';
+import dynamic from 'next/dynamic';
+const Space = dynamic(() => import('@/components/Space'));
+const Chat = dynamic(() => import('@/components/Chat'));
 import { RolesEditor, RulesEditor } from '@/components/Editors';
 import { credsTxt, rosterTxt } from '@/components/txt';
 import { ATT_LABEL, fmtDur, jstDate, jstDT, jstTime, shifts, STATUS_LABEL, summarize, type Shift, type Status } from '@/lib/att';
@@ -29,16 +31,17 @@ export default function Owner() {
   if (!team) return null;
   const roleName = (id: string) => team.roles.find((x) => x.id === id)?.name || '—';
   const nav = [
-    { key: 'dash', label: 'ホーム', icon: 'dashboard' }, { key: 'members', label: '捜査員', icon: 'badge' }, { key: 'att', label: '勤怠', icon: 'schedule' },
+    { key: 'dash', label: 'ホーム', icon: 'dashboard' }, { key: 'members', label: '捜査員', icon: 'badge' }, { key: 'att', label: '勤怠', icon: 'schedule' }, { key: 'chat', label: 'チャット', icon: 'forum' }, { key: 'hq', label: '本部', icon: 'emergency_home' },
     { key: 'leave', label: '休暇', icon: 'beach_access' }, { key: 'space', label: 'スペース', icon: 'folder_shared' }, { key: 'activity', label: '動き', icon: 'timeline' },
     { key: 'roles', label: '権限', icon: 'admin_panel_settings' }, { key: 'rules', label: '規則', icon: 'gavel' }, { key: 'settings', label: '設定', icon: 'settings' },
   ];
   return (
-    <Shell nav={nav} cur={cur} setCur={setCur} onLogout={() => api('logout', { body: {} }).then(() => r.replace('/login'))}>
+    <Shell nav={nav} cur={cur} setCur={(k) => (k === 'hq' ? r.push('/hq') : setCur(k))} onLogout={() => api('logout', { body: {} }).then(() => r.replace('/login'))}>
       {cur === 'dash' && <Dash team={team} members={members} roleName={roleName} go={setCur} />}
       {cur === 'members' && <Members team={team} members={members} roleName={roleName} reload={load} />}
       {cur === 'att' && <AttView members={members} />}
       {cur === 'leave' && <LeavesView members={members} />}
+      {cur === 'chat' && <Chat me={{ kind: 'owner', id: 'OWNER', perms: DEFAULT_PERMS, blob: info.blob }} />}
       {cur === 'space' && <Space me={{ kind: 'owner', id: 'OWNER', perms: DEFAULT_PERMS, blob: info.blob }} />}
       {cur === 'activity' && <ActivityView members={members} />}
       {cur === 'roles' && <RolesView team={team} reload={load} />}

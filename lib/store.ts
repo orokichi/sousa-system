@@ -67,3 +67,15 @@ export async function lall<T>(k: string): Promise<T[]> {
   return (mem.l.get(k) || []).map((s) => JSON.parse(s) as T);
 }
 export async function del(k: string) { if (sql) { await Q('delete from sousa_kv where k = $1', [k]); await Q('delete from sousa_h where k = $1', [k]); await Q('delete from sousa_l where k = $1', [k]); return; } if (redis) await redis.del(P + k); else { mem.kv.delete(k); mem.h.delete(k); mem.l.delete(k); } }
+// 増分取得: after より新しい要素（id付き）。after<0 なら末尾 n 件。
+export async function lsince<T>(k: string, after: number, n = 200): Promise<{ i: number; v: T }[]> {
+  if (sql) {
+    const r = after < 0
+      ? (await Q('select id, v from (select id, v from sousa_l where k = $1 order by id desc limit $2) t order by id', [k, n]))
+      : (await Q('select id, v from sousa_l where k = $1 and id > $2 order by id limit $3', [k, after, n]));
+    return r.map((x) => ({ i: Number(x.id), v: JSON.parse(x.v as string) as T }));
+  }
+  const a = redis ? ((await redis.lrange<string>(P + k, 0, -1)) || []) : (mem.l.get(k) || []);
+  const all = a.map((s, i) => ({ i: i + 1, v: (typeof s === 'string' ? JSON.parse(s) : s) as T }));
+  return after < 0 ? all.slice(-n) : all.filter((x) => x.i > after).slice(0, n);
+}

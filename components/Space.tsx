@@ -1,18 +1,15 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { upload } from '@vercel/blob/client';
 import { api, copy, Dialog, fmtSize, I, toast } from './ui';
 import { jstDT } from '@/lib/att';
 import type { Material, Perms, Vis } from '@/lib/types';
-import { marked } from 'marked';
-import DOMPurify from 'dompurify';
 
-type Me = { kind: 'owner' | 'member'; id: string; perms: Perms; blob: boolean };
-type MatLite = Omit<Material, 'file'> & { file?: { name: string; mime: string; size: number } };
+export type Me = { kind: 'owner' | 'member'; id: string; perms: Perms; blob: boolean };
+export type MatLite = Omit<Material, 'file'> & { file?: { name: string; mime: string; size: number } };
 const VIS: Record<Vis, { l: string; i: string }> = {
   owner: { l: 'オーナーに提出', i: 'inbox' }, shared: { l: '指定IDと共有', i: 'group' }, team: { l: 'チーム公開', i: 'public' }, link: { l: 'ID公開', i: 'key' },
 };
-const iconFor = (m: MatLite) => m.kind === 'link' ? 'link' : m.kind === 'shot' ? 'screenshot_monitor' :
+export const iconFor = (m: MatLite) => m.kind === 'link' ? 'link' : m.kind === 'shot' ? 'screenshot_monitor' :
   m.file?.mime.startsWith('image/') ? 'image' : m.file?.mime === 'application/pdf' ? 'picture_as_pdf' :
   m.file?.mime.startsWith('video/') ? 'movie' : m.file?.mime.startsWith('audio/') ? 'graphic_eq' : 'description';
 
@@ -98,6 +95,7 @@ function AddDialog({ open, me, onClose, onDone }: { open: boolean; me: Me; onClo
       if (kind !== 'link') {
         if (!file) throw new Error('ファイルを選択してください');
         if (me.blob) {
+          const { upload } = await import('@vercel/blob/client');
           const b = await upload(`materials/${file.name}`, file, { access: 'public', handleUploadUrl: '/api/blob', contentType: file.type || undefined });
           f = { name: file.name, mime: file.type || 'application/octet-stream', size: file.size, blobUrl: b.url };
         } else {
@@ -147,7 +145,7 @@ function AddDialog({ open, me, onClose, onDone }: { open: boolean; me: Me; onClo
   );
 }
 
-function Viewer({ m, me, onClose, onChanged }: { m: MatLite; me: Me; onClose: () => void; onChanged: () => void }) {
+export function Viewer({ m, me, onClose, onChanged }: { m: MatLite; me: Me; onClose: () => void; onChanged: () => void }) {
   const src = `/api/file/${m.id}`;
   const mime = m.file?.mime || '';
   const [text, setText] = useState<string | null>(null);
@@ -163,7 +161,12 @@ function Viewer({ m, me, onClose, onChanged }: { m: MatLite; me: Me; onClose: ()
   useEffect(() => {
     if (show && text == null && m.kind !== 'link' && isText) fetch(src).then((r) => r.text()).then((t) => setText(t.slice(0, 300000))).catch(() => setText(''));
   }, [show]); // eslint-disable-line
-  const mdHtml = isMd && text != null ? DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true, breaks: true }) as string) : '';
+  const [mdHtml, setMdHtml] = useState('');
+  useEffect(() => {
+    if (!isMd || text == null) return;
+    Promise.all([import('marked'), import('dompurify')]).then(([mk, dp]) =>
+      setMdHtml(dp.default.sanitize(mk.marked.parse(text, { async: false, gfm: true, breaks: true }) as string)));
+  }, [text, isMd]);
   const yt = m.url?.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/shorts\/)([\w-]{11})/)?.[1];
   const save = async () => { try { await api('materials/' + m.id, { method: 'PATCH', body: { vis, sharedWith: ids.split(/[\s,、]+/) } }); toast('共有設定を更新しました'); onChanged(); } catch (e) { toast((e as Error).message); } };
   const remove = async () => { if (!confirm('この資料を削除しますか？')) return; try { await api('materials/' + m.id, { method: 'DELETE' }); toast('削除しました'); onChanged(); } catch (e) { toast((e as Error).message); } };
